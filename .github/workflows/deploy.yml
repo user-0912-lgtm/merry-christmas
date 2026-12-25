@@ -9,6 +9,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  issues: write
 
 concurrency:
   group: pages
@@ -49,7 +50,6 @@ jobs:
           cp -r up/vendor /tmp/out/vendor
           cp -r up/public /tmp/out/public
           du -sh /tmp/out/vendor /tmp/out/public
-          ls /tmp/out
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
@@ -61,13 +61,52 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Ensure Pages site exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -u
+          probe=$(curl -s -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$REPO/pages" \
+            -d '{"build_type":"workflow"}' -w '\nHTTP_CODE:%{http_code}')
+          echo "$probe"
+          code=$(printf '%s' "$probe" | tail -n1 | cut -d: -f2)
+          if [ "$code" = "201" ] || [ "$code" = "409" ]; then
+            echo "Pages site ready (code $code)"
+            exit 0
+          fi
+          {
+            echo 'Pages 启用返回值：'
+            echo '```'
+            echo "$probe"
+            echo '```'
+          } > /tmp/report.md
+          body=$(python3 -c 'import json;print(json.dumps({"title":"pages-probe","body":open("/tmp/report.md").read()}))')
+          curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/issues" -d "$body" > /tmp/issue.json || true
+          echo "could not enable pages automatically"
+          exit 1
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Report deployed URL
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "部署网址：${{ steps.deployment.outputs.page_url }}"
+          } > /tmp/ok.md
+          body=$(python3 -c 'import json;print(json.dumps({"title":"pages-ok","body":open("/tmp/ok.md").read()}))')
+          curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/issues" -d "$body" > /dev/null || true
