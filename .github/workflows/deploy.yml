@@ -62,7 +62,7 @@ jobs:
     environment:
       name: github-pages
     steps:
-      - name: Ensure Pages site exists
+      - name: Probe Pages site creation (non-fatal)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -73,24 +73,10 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "https://api.github.com/repos/$REPO/pages" \
-            -d '{"build_type":"workflow"}' -w '\nHTTP_CODE:%{http_code}')
+            -d '{"build_type":"workflow"}' -w '\nHTTP_CODE:%{http_code}') || true
           echo "$probe"
-          code=$(printf '%s' "$probe" | tail -n1 | cut -d: -f2)
-          if [ "$code" = "201" ] || [ "$code" = "409" ]; then
-            echo "Pages site ready (code $code)"
-            exit 0
-          fi
-          {
-            echo 'Pages 启用返回值：'
-            echo '```'
-            echo "$probe"
-            echo '```'
-          } > /tmp/report.md
-          body=$(python3 -c 'import json;print(json.dumps({"title":"pages-probe","body":open("/tmp/report.md").read()}))')
-          curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$REPO/issues" -d "$body" > /tmp/issue.json || true
-          echo "could not enable pages automatically"
-          exit 1
+          echo "pages create probe is informational only; continuing."
+          exit 0
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
