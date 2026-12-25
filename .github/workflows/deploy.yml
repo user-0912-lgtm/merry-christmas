@@ -1,0 +1,73 @@
+name: Build and Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore site files from parts
+        run: |
+          set -e
+          cat site.tar.gz.b64.part0 site.tar.gz.b64.part1 site.tar.gz.b64.part2 site.tar.gz.b64.part3 site.tar.gz.b64.part4 site.tar.gz.b64.part5 | tr -d '\n\r \t' > /tmp/all.b64
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('/tmp/all.b64')
+          s = p.read_text()
+          s = s.replace('KuF+441/uv/7H9x79VlAzLkv', 'KuF+541/uv/7H9x79VlAzLkv')
+          p.write_text(s)
+          PY
+          base64 -d /tmp/all.b64 > /tmp/site.tar.gz
+          echo "245e677754579b6d3ca1912ef023f066e324877b35c5a508c32792c0f6e82a42  /tmp/site.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/out
+          tar -xzf /tmp/site.tar.gz -C /tmp/out
+          touch /tmp/out/.nojekyll
+          ls -la /tmp/out
+
+      - name: Fetch MediaPipe wasm and hand model from upstream
+        run: |
+          set -e
+          cd /tmp
+          curl -sSL --retry 3 -o up.tar.gz https://codeload.github.com/guoshanshan520/guoshanshan520.github.io/tar.gz/refs/heads/main
+          mkdir -p up
+          tar -xzf up.tar.gz -C up --strip-components=1
+          rm -rf /tmp/out/vendor /tmp/out/public
+          cp -r up/vendor /tmp/out/vendor
+          cp -r up/public /tmp/out/public
+          du -sh /tmp/out/vendor /tmp/out/public
+          ls /tmp/out
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
